@@ -1,0 +1,58 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# STM32 / Keil MDK / STM32CubeIDE
+*.uvguix.*
+*.uvoptx
+*.uvopt
+*.bak
+*.dbgconf
+*.crf
+*.d
+*.o
+*.axf
+*.build_log.htm
+*.dep
+*.iex
+*.lnp
+*.lst
+*.map
+*.sct
+*.htm
+Listings/
+Objects/
+Debug/
+Release/
+MDK-ARM/*/
+
+# PlatformIO / ESP32 / Arduino
+.pio/
+.pioenvs/
+.piolibdeps/
+build/
+sdkconfig.old
+
+# MATLAB / Simulink
+*.asv
+*.autosave
+*.slxc
+slprj/
+
+# PCB / CAD temp files
+*.lck
+*.bak
+*-backups/
+*.tmp
+~$*
+
+# Python / Misc
+__pycache__/
+*.pyc
+.venv/
+*.log
