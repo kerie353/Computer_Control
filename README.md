@@ -3,7 +3,7 @@
 > **基于 2D ToF 激光雷达与双速率采样的 Z 域离散伺服追踪实验平台**  
 > 西北工业大学《计算机控制技术》课程大作业项目仓库（4 人 × 2 周 · 70 工时 · 新增硬件预算 < ¥200）
 
-![星轨锁瞄 AeroLock-Z 整机桌面实物效果图](./Big_Homework/方案设计/images/01_整机桌面实物效果图.jpg)
+![星轨锁瞄 AeroLock-Z 整机桌面实物效果图](./Core/方案设计/images/01_整机桌面实物效果图.jpg)
 
 ---
 
@@ -16,7 +16,7 @@
 - **物理世界里的频谱混叠（Aliasing）**：目标以 $2.0\text{ Hz}$ 高频急摆，人为将外环采样率降频至 $2.5\text{ Hz}$（违背香农定理），激光云台在物理空间中呈现出平滑的 $0.5\text{ Hz}$ 反向慢摇。
 - **2D ToF 雷达哨兵与双速率流程框图重构**：顶置倒挂 2D ToF 雷达（$H=23\text{ cm}$，10 Hz）配合开机背景扣除 + 1D 跳变聚类，支持无接触 360° 追踪水杯/手掌；现场一键通断 200 Hz 编码器速度内环与前馈支路 $G_{ff}(z)$，直观对比单闭环与多速率串级闭环性能。
 
-![AeroLock-Z 三大核心物理演示效果对比图](./Big_Homework/方案设计/images/04_三大核心物理演示效果对比图.jpg)
+![AeroLock-Z 三大核心物理演示效果对比图](./Core/方案设计/images/04_三大核心物理演示效果对比图.jpg)
 
 ---
 
@@ -30,35 +30,31 @@
 | **物理信号发生器** | `Arduino Uno` + `编码器电机 B` | 生成标准物理阶跃 / 斜坡 / 抛物线 / 正弦轨迹，并作为第三方编码器真值裁判 |
 | **定制主控载板与机械** | `98×95 mm 2 层 PCB` + `银色 2020 龙门` | 模块直插载板 + 电源隔离 + 硬件 `TP_ZOH` 测试口；50×30 cm 哑光黑生态板底板、无滑环微锂电绿光炮塔 |
 
-![修正版同轴防碰撞龙门结构剖面与多处理器架构示意图](./Big_Homework/方案设计/images/02_结构剖面与系统架构示意图.jpg)
+![修正版同轴防碰撞龙门结构剖面与多处理器架构示意图](./Core/方案设计/images/02_结构剖面与系统架构示意图.jpg)
 
 ---
 
 ## 三、 仓库目录结构与文档导航
 
+日常开发时，在 VS Code 打开仓库根目录，编辑并保存源码。再用 Arduino IDE 打开同一个 `.ino` 文件，选择开发板，编译并上传。当前可从 [Uno R3 Blink 实验](./Core/firmware/tests/uno_blink/uno_blink.ino) 开始，操作步骤见 [固件开发说明](./Core/firmware/README.md)。
+
 ```text
 Computer_Control/
-├── README.md                                  # 项目总览（本文件）
-├── .gitignore                                 # 嵌入式/MATLAB/EDA 通用忽略规则
-└── Big_Homework/
-    └── 方案设计/
-        ├── 00_总体方案设计书.md                # 立项定位、22项功能清单、防碰撞机械结构与BOM摘要
-        ├── 01_控制理论与数学建模手册.md         # 电机辨识、ZOH离散化、0/I/II型、朱利判据与混叠推导
-        ├── 02_硬件PCB与软件通信架构设计.md      # 10×10cm PCB布局、24B串口帧、雷达聚类算法、Web座舱规范
-        ├── 03_现场演示剧本与70工时排期表.md     # 5分钟答辩分镜脚本、Q&A题库、4人14天甘特表与保底预案
-        ├── 04_250元预算核算与降本优化方案.md    # 含运费真实成本审计、¥198四店合并采购单与降本改造
-        └── images/                            # 效果图、结构示意图、Web座舱与演示机理图
-            ├── 01_整机桌面实物效果图.jpg
-            ├── 02_结构剖面与系统架构示意图.jpg
-            ├── 03_Web数字孪生座舱效果图.jpg
-            └── 04_三大核心物理演示效果对比图.jpg
+├── README.md
+├── .gitignore
+├── discrete-control-block-diagram.html        # 离散控制交互框图源文件
+└── Core/
+    ├── 方案设计/                              # 初版设计文档与配图
+    └── firmware/
+        ├── README.md                          # 开发、编译和烧录流程
+        └── tests/
+            └── uno_blink/
+                └── uno_blink.ino               # Uno R3 板载 LED 验证
 ```
 
-> **后续开发目录规划（待按排期逐步提交）**：
-> - `Big_Homework/hardware/`：立创 EDA 10×10 cm 载板原理图 / PCB / Gerber 及 3D 打印 STL 结构件
-> - `Big_Homework/firmware/`：`stm32_inner`、`stm32_controller`、`esp32_cockpit`、`arduino_target` 四端源码
-> - `Big_Homework/simulation/`：MATLAB/Simulink 电机参数辨识、根轨迹/朱利边界计算及实测 CSV 对标脚本
-> - `Big_Homework/docs/`：答辩 PPT、实验实测数据与课程大作业终稿报告
+方案资料见 [总体方案](./Core/方案设计/00_总体方案设计书.md)、[控制理论](./Core/方案设计/01_控制理论与数学建模手册.md)、[硬件与通信](./Core/方案设计/02_硬件PCB与软件通信架构设计.md)、[演示与排期](./Core/方案设计/03_现场演示剧本与70工时排期表.md) 和 [预算](./Core/方案设计/04_250元预算核算与降本优化方案.md)。[离散控制框图源文件](./discrete-control-block-diagram.html) 对应课程的主控制链路，其中雷达采样目标角，云台输出由电机编码器反馈。
+
+正式固件将按开发板存放在 `Core/firmware/`。有对应成果后，再建立 `Core/hardware/`（PCB 与机械）、`Core/simulation/`（建模与仿真）、`Core/docs/`（报告、实测数据与答辩材料）。
 
 ---
 
@@ -69,4 +65,4 @@ Computer_Control/
 - **成员 C（17 h）**：98×95 mm PCB 绘制打样（**Day 4 发板死线**）、物料采购、龙门机械装配与 PCB 焊接测试
 - **成员 D（17 h）**：ESP32 双核固件（2D ToF 雷达解析与 1D 聚类）与 Web 四分屏数字孪生座舱
 
-![AeroLock-Z Web 数字孪生控制座舱效果图](./Big_Homework/方案设计/images/03_Web数字孪生座舱效果图.jpg)
+![AeroLock-Z Web 数字孪生控制座舱效果图](./Core/方案设计/images/03_Web数字孪生座舱效果图.jpg)
