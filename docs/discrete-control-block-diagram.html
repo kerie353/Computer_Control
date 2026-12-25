@@ -1,0 +1,375 @@
+<div id="aerolock-discrete-control">
+  <style>
+    #aerolock-discrete-control {
+      display: grid;
+      gap: 12px;
+      color: var(--foreground);
+    }
+    #aerolock-discrete-control .diagram-pad {
+      padding: 12px;
+    }
+    #aerolock-discrete-control svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+    #aerolock-discrete-control .diagram-note {
+      min-height: 38px;
+      padding: 0 12px 12px;
+      color: var(--muted-foreground);
+    }
+    #aerolock-discrete-control .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      align-items: center;
+      color: var(--muted-foreground);
+    }
+    #aerolock-discrete-control .legend-item {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+    #aerolock-discrete-control .legend-mark {
+      width: 18px;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--viz-series-1);
+    }
+    #aerolock-discrete-control .legend-mark.control { background: var(--viz-series-2); }
+    #aerolock-discrete-control .legend-mark.plant { background: var(--viz-series-3); }
+    #aerolock-discrete-control .legend-mark.feedback { background: var(--viz-series-4); }
+    #aerolock-discrete-control .legend-mark.monitor {
+      height: 0;
+      border-top: 2px dashed var(--muted-foreground);
+      background: transparent;
+    }
+  </style>
+
+  <div class="viz-controls" role="group" aria-label="框图显示模式">
+    <button class="btn" type="button" data-mode="full" aria-pressed="true">总览</button>
+    <button class="btn" type="button" data-mode="sampling" aria-pressed="false">采样与ZOH</button>
+    <button class="btn" type="button" data-mode="single" aria-pressed="false">单位置环</button>
+    <button class="btn" type="button" data-mode="cascade" aria-pressed="false">串级双环</button>
+    <button class="btn" type="button" data-mode="feedforward" aria-pressed="false">前馈复合</button>
+  </div>
+
+  <div class="legend text-small" aria-label="图例">
+    <span class="legend-item"><span class="legend-mark"></span>参考与采样</span>
+    <span class="legend-item"><span class="legend-mark control"></span>离散控制</span>
+    <span class="legend-item"><span class="legend-mark plant"></span>连续对象</span>
+    <span class="legend-item"><span class="legend-mark feedback"></span>编码器反馈</span>
+    <span class="legend-item"><span class="legend-mark monitor"></span>监控/调参旁路</span>
+  </div>
+
+  <div class="card">
+    <div class="diagram-pad">
+      <svg role="img" aria-label="AeroLock-Z整个离散控制系统框图"></svg>
+    </div>
+    <div class="diagram-note text-small" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById("aerolock-discrete-control");
+      const svg = root.querySelector("svg");
+      const note = root.querySelector(".diagram-note");
+      const buttons = [...root.querySelectorAll("button[data-mode]")];
+      const saved = window.openai && window.openai.widgetState && window.openai.widgetState.modelContent;
+      let mode = saved && ["full", "sampling", "single", "cascade", "feedforward"].includes(saved.mode)
+        ? saved.mode
+        : "full";
+
+      const details = {
+        full: "雷达或靶标编码器只采样目标角 r(t)；云台输出由电机编码器反馈。STM32完成硬实时控制，ESP32只负责监控、记录与参数下发。",
+        sampling: "重点观察三处离散接口：参考输入采样 Sᵣ、编码器反馈采样 Sθ/Sω，以及把离散控制量保持为连续驱动的ZOH/PWM。",
+        single: "单位置环中，位置控制器 Dθ(z) 直接输出电机控制量，经ZOH驱动对象；速度内环和前馈支路均旁路。",
+        cascade: "外环按 Tₒ 产生速度给定，内环按更短的 Tᵢ 调节电机速度，实现慢位置环与快速度环的多速率串级控制。",
+        feedforward: "Gff(z)由目标角差分得到目标速度前馈，与外环反馈输出相加；它改善跟踪误差，但不改变反馈闭环的特征方程。"
+      };
+
+      const ns = "http://www.w3.org/2000/svg";
+      const mk = (tag, attrs = {}, parent = svg) => {
+        const el = document.createElementNS(ns, tag);
+        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+        parent.appendChild(el);
+        return el;
+      };
+      const active = (...modes) => mode === "full" || modes.includes(mode);
+      const opacity = (...modes) => active(...modes) ? "1" : ".18";
+      const pathColor = {
+        sample: "var(--viz-series-1)",
+        control: "var(--viz-series-2)",
+        plant: "var(--viz-series-3)",
+        feedback: "var(--viz-series-4)",
+        monitor: "var(--muted-foreground)"
+      };
+
+      function defs() {
+        const d = mk("defs");
+        Object.entries(pathColor).forEach(([key, color]) => {
+          const marker = mk("marker", {
+            id: `aero-arrow-${key}`,
+            viewBox: "0 0 10 10",
+            refX: "9",
+            refY: "5",
+            markerWidth: "7",
+            markerHeight: "7",
+            orient: "auto-start-reverse"
+          }, d);
+          mk("path", {
+            d: "M1 1L9 5L1 9",
+            fill: "none",
+            stroke: color,
+            "stroke-width": "1.5",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round"
+          }, marker);
+        });
+      }
+
+      function line(points, kind, opts = {}) {
+        const p = mk("path", {
+          d: points,
+          fill: "none",
+          stroke: pathColor[kind],
+          "stroke-width": opts.width || "2",
+          "stroke-dasharray": opts.dash || "none",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          "marker-end": opts.arrow === false ? "none" : `url(#aero-arrow-${kind})`,
+          opacity: opts.opacity == null ? "1" : opts.opacity,
+          "vector-effect": "non-scaling-stroke"
+        });
+        if (opts.label) {
+          const t = mk("text", {
+            x: opts.lx,
+            y: opts.ly,
+            fill: "var(--muted-foreground)",
+            "font-size": "12",
+            "text-anchor": opts.anchor || "middle",
+            opacity: opts.opacity == null ? "1" : opts.opacity
+          });
+          t.textContent = opts.label;
+        }
+        return p;
+      }
+
+      function node(x, y, w, h, title, subtitle, kind, opts = {}) {
+        const g = mk("g", { opacity: opts.opacity == null ? "1" : opts.opacity });
+        mk("rect", {
+          x, y, width: w, height: h, rx: "8",
+          fill: `color-mix(in srgb, ${pathColor[kind]} 9%, var(--card))`,
+          stroke: pathColor[kind],
+          "stroke-width": opts.strong ? "2.5" : "1.5",
+          "stroke-dasharray": opts.dash || "none",
+          "vector-effect": "non-scaling-stroke"
+        }, g);
+        const t1 = mk("text", {
+          x: x + w / 2, y: y + (subtitle ? h / 2 - 4 : h / 2 + 4),
+          fill: "var(--card-foreground)", "font-size": opts.titleSize || "13",
+          "font-weight": "500", "text-anchor": "middle"
+        }, g);
+        t1.textContent = title;
+        if (subtitle) {
+          const t2 = mk("text", {
+            x: x + w / 2, y: y + h / 2 + 15,
+            fill: "var(--muted-foreground)", "font-size": opts.subSize || "10.5",
+            "text-anchor": "middle"
+          }, g);
+          t2.textContent = subtitle;
+        }
+        return g;
+      }
+
+      function sum(x, y, label, opts = {}) {
+        const g = mk("g", { opacity: opts.opacity == null ? "1" : opts.opacity });
+        mk("circle", {
+          cx: x, cy: y, r: "19",
+          fill: "var(--card)", stroke: pathColor.control, "stroke-width": "1.8",
+          "vector-effect": "non-scaling-stroke"
+        }, g);
+        const sigma = mk("text", {
+          x, y: y + 5, fill: "var(--card-foreground)", "font-size": "15",
+          "font-weight": "500", "text-anchor": "middle"
+        }, g);
+        sigma.textContent = "Σ";
+        const plus = mk("text", { x: x - 14, y: y - 23, fill: "var(--muted-foreground)", "font-size": "11" }, g);
+        plus.textContent = "+";
+        const minus = mk("text", { x: x - 5, y: y + 33, fill: "var(--muted-foreground)", "font-size": "12" }, g);
+        minus.textContent = "−";
+        const name = mk("text", {
+          x, y: y - 30, fill: "var(--muted-foreground)", "font-size": "10.5", "text-anchor": "middle"
+        }, g);
+        name.textContent = label;
+      }
+
+      function groupLabel(x, y, text, kind, anchor = "start", op = "1") {
+        const t = mk("text", {
+          x, y, fill: pathColor[kind], "font-size": "11", "font-weight": "500",
+          "text-anchor": anchor, opacity: op
+        });
+        t.textContent = text;
+      }
+
+      function drawDesktop(w) {
+        const h = 610;
+        svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        svg.style.height = `${h}px`;
+        const margin = 16;
+        const cy = 238;
+        const widths = [116, 104, 42, 94, 42, 94, 96, 104, 72, 56];
+        const usable = w - margin * 2 - widths.reduce((a, b) => a + b, 0);
+        const gap = Math.max(13, usable / 9);
+        const xs = [];
+        let cursor = margin;
+        widths.forEach((nw, i) => { xs.push(cursor); cursor += nw + (i < widths.length - 1 ? gap : 0); });
+
+        const [x0,x1,x2,x3,x4,x5,x6,x7,x8,x9] = xs;
+        const pSampling = opacity("sampling", "single", "cascade", "feedforward");
+        const pOuter = opacity("single", "cascade", "feedforward");
+        const pCascade = opacity("cascade", "feedforward");
+        const pFeed = opacity("feedforward");
+        const pPlant = opacity("sampling", "single", "cascade", "feedforward");
+        const pFeedback = opacity("sampling", "single", "cascade", "feedforward");
+
+        groupLabel(x0, 34, "参考输入与采样", "sample", "start", pSampling);
+        groupLabel(x2 - 10, 34, "STM32 离散控制域", "control", "start", pOuter);
+        groupLabel(x6, 34, "保持器与连续被控对象", "plant", "start", pPlant);
+
+        node(x0, cy - 29, widths[0], 58, "目标轨迹 r(t)", "Arduino靶标电机", "sample", { opacity: pSampling });
+        node(x1, cy - 29, widths[1], 58, "输入采样 Sᵣ", "LiDAR / 真值编码器", "sample", { opacity: pSampling });
+        sum(x2 + widths[2] / 2, cy, "eθ[k]", { opacity: pOuter });
+        node(x3, cy - 29, widths[3], 58, "Dₒ(z)", "外环位置控制", "control", { opacity: pOuter });
+        sum(x4 + widths[4] / 2, cy, "eω[k]", { opacity: pCascade });
+        node(x5, cy - 29, widths[5], 58, "Dᵢ(z)", "内环速度控制", "control", { opacity: pCascade });
+        node(x6, cy - 29, widths[6], 58, "ZOH / PWM", "保持周期 Tᵢ", "plant", { opacity: pPlant });
+        node(x7, cy - 29, widths[7], 58, "Gω(s)", "电机速度对象", "plant", { opacity: pPlant });
+        node(x8, cy - 29, widths[8], 58, "1 / s", "角速度→角度", "plant", { opacity: pPlant });
+        node(x9, cy - 22, widths[9], 44, "θ(t)", "云台角", "plant", { opacity: pPlant, strong: true });
+
+        line(`M${x0+widths[0]} ${cy}H${x1-8}H${x1}`, "sample", { opacity: pSampling, label: "连续目标角", lx: (x0+widths[0]+x1)/2, ly: cy-10 });
+        line(`M${x1+widths[1]} ${cy}H${x2-8}H${x2}`, "sample", { opacity: pSampling, label: "r[k], Tₒ", lx: (x1+widths[1]+x2)/2, ly: cy-10 });
+        line(`M${x2+widths[2]} ${cy}H${x3}`, "control", { opacity: pOuter });
+        line(`M${x3+widths[3]} ${cy}H${x4}`, "control", { opacity: pOuter, label: mode === "single" ? "u[k]" : "ωfb[k]", lx: (x3+widths[3]+x4)/2, ly: cy-10 });
+        line(`M${x4+widths[4]} ${cy}H${x5}`, "control", { opacity: pCascade });
+        line(`M${x5+widths[5]} ${cy}H${x6}`, "control", { opacity: pCascade, label: "u[k]", lx: (x5+widths[5]+x6)/2, ly: cy-10 });
+        line(`M${x6+widths[6]} ${cy}H${x7}`, "plant", { opacity: pPlant, label: "u(t)", lx: (x6+widths[6]+x7)/2, ly: cy-10 });
+        line(`M${x7+widths[7]} ${cy}H${x8}`, "plant", { opacity: pPlant, label: "ω(t)", lx: (x7+widths[7]+x8)/2, ly: cy-10 });
+        line(`M${x8+widths[8]} ${cy}H${x9}`, "plant", { opacity: pPlant });
+
+        const ffX = x3 + 10;
+        const ffY = 82;
+        node(ffX, ffY, 118, 52, "Gff(z)", "目标速度前馈", "control", { opacity: pFeed, dash: mode === "full" ? "5 4" : "none", strong: mode === "feedforward" });
+        line(`M${x1+widths[1]/2} ${cy-29}V${ffY+26}H${ffX}`, "sample", { opacity: pFeed, label: "r[k]", lx: x1+widths[1]/2+20, ly: ffY+18 });
+        line(`M${ffX+118} ${ffY+26}H${x4+widths[4]/2}V${cy-19}`, "control", { opacity: pFeed, label: "ωff[k]", lx: (ffX+118+x4+widths[4]/2)/2, ly: ffY+17 });
+
+        const singleOp = mode === "single" ? "1" : (mode === "full" ? ".55" : ".12");
+        line(`M${x3+widths[3]/2} ${cy+29}V${cy+64}H${x6+widths[6]/2}V${cy+29}`, "control", {
+          opacity: singleOp, dash: mode === "single" ? "none" : "6 5", label: "单位置环旁路", lx: (x3+widths[3]/2+x6+widths[6]/2)/2, ly: cy+57
+        });
+
+        const posY = 414;
+        const posSampleX = x2 - 70;
+        node(posSampleX, posY, 128, 52, "Sθ / 编码器", "位置采样 Tₒ", "feedback", { opacity: pFeedback });
+        line(`M${x9+widths[9]/2} ${cy+22}V${posY+26}H${posSampleX+128}`, "feedback", { opacity: pFeedback, label: "θ(t)", lx: x9+widths[9]/2-18, ly: posY+17 });
+        line(`M${posSampleX} ${posY+26}H${x2+widths[2]/2}V${cy+19}`, "feedback", { opacity: pFeedback, label: "θ[k]", lx: (posSampleX+x2+widths[2]/2)/2, ly: posY+17 });
+
+        const speedY = 332;
+        const speedX = x5 - 8;
+        node(speedX, speedY, 128, 52, "Sω / 编码器", "测速采样 Tᵢ", "feedback", { opacity: pCascade });
+        line(`M${x7+widths[7]} ${cy}V${speedY+26}H${speedX+128}`, "feedback", { opacity: pCascade, arrow: true, label: "ω(t)", lx: x7+widths[7]-22, ly: speedY+17 });
+        line(`M${speedX} ${speedY+26}H${x4+widths[4]/2}V${cy+19}`, "feedback", { opacity: pCascade, label: "ω[k]", lx: (speedX+x4+widths[4]/2)/2, ly: speedY+17 });
+
+        const webY = 530;
+        node(w/2-190, webY, 380, 54, "ESP32 + Web数字孪生", "显示框图、波形、Z平面；下发模式与系数，不承担硬实时控制", "monitor", { opacity: "1", dash: "6 5" });
+        line(`M${w/2-80} ${webY}V${posY+52}`, "monitor", { dash: "5 5", opacity: ".72", label: "遥测", lx: w/2-94, ly: webY-12 });
+        line(`M${w/2+80} ${webY}V${cy+70}H${x3+widths[3]/2}`, "monitor", { dash: "5 5", opacity: ".72", label: "参数/模式", lx: w/2+95, ly: webY-12 });
+      }
+
+      function drawMobile(w) {
+        const h = 1150;
+        svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        svg.style.height = `${h}px`;
+        const mainW = Math.min(190, w - 108);
+        const x = 18;
+        const laneX = x + mainW + 18;
+        const sideW = Math.max(76, w - laneX - 8);
+        const ys = [30, 122, 214, 306, 398, 490, 582, 674, 766, 858];
+        const pSampling = opacity("sampling", "single", "cascade", "feedforward");
+        const pOuter = opacity("single", "cascade", "feedforward");
+        const pCascade = opacity("cascade", "feedforward");
+        const pFeed = opacity("feedforward");
+        const pPlant = opacity("sampling", "single", "cascade", "feedforward");
+        const pFeedback = opacity("sampling", "single", "cascade", "feedforward");
+        const c = x + mainW/2;
+
+        node(x, ys[0], mainW, 54, "目标轨迹 r(t)", "Arduino靶标电机", "sample", { opacity: pSampling });
+        node(x, ys[1], mainW, 54, "输入采样 Sᵣ", "LiDAR / 真值编码器", "sample", { opacity: pSampling });
+        sum(c, ys[2]+27, "eθ[k]", { opacity: pOuter });
+        node(x, ys[3], mainW, 54, "Dₒ(z)", "外环位置控制", "control", { opacity: pOuter });
+        sum(c, ys[4]+27, "eω[k]", { opacity: pCascade });
+        node(x, ys[5], mainW, 54, "Dᵢ(z)", "内环速度控制", "control", { opacity: pCascade });
+        node(x, ys[6], mainW, 54, "ZOH / PWM", "保持周期 Tᵢ", "plant", { opacity: pPlant });
+        node(x, ys[7], mainW, 54, "Gω(s)", "电机速度对象", "plant", { opacity: pPlant });
+        node(x, ys[8], mainW, 54, "1 / s", "角速度→角度", "plant", { opacity: pPlant });
+        node(x, ys[9], mainW, 54, "θ(t)", "云台输出角", "plant", { opacity: pPlant, strong: true });
+
+        const centers = ys.map(v => v + 27);
+        const kinds = ["sample","sample","control","control","control","control","plant","plant","plant"];
+        const ops = [pSampling,pSampling,pOuter,pOuter,pCascade,pCascade,pPlant,pPlant,pPlant];
+        for (let i=0;i<9;i++) line(`M${c} ${ys[i]+54}V${ys[i+1]}`, kinds[i], { opacity: ops[i] });
+
+        node(laneX, 308, sideW, 64, "Gff(z)", "前馈", "control", { opacity: pFeed, dash: mode === "full" ? "4 3" : "none", titleSize: "11", subSize: "9" });
+        line(`M${x+mainW} ${centers[1]}H${laneX+sideW/2}V308`, "sample", { opacity: pFeed, arrow: true });
+        line(`M${laneX+sideW/2} 372V${centers[4]}H${x+mainW}`, "control", { opacity: pFeed, arrow: true });
+
+        const singleOp = mode === "single" ? "1" : (mode === "full" ? ".55" : ".12");
+        line(`M${x} ${centers[3]}H8V${centers[6]}H${x}`, "control", { opacity: singleOp, dash: mode === "single" ? "none" : "5 4", arrow: true });
+
+        node(laneX, 676, sideW, 64, "Sω", "编码器 Tᵢ", "feedback", { opacity: pCascade, titleSize: "11", subSize: "9" });
+        line(`M${x+mainW} ${centers[7]}H${laneX}`, "feedback", { opacity: pCascade });
+        line(`M${laneX+sideW} ${centers[7]}H${w-4}V${centers[4]}H${x+mainW}`, "feedback", { opacity: pCascade });
+
+        node(laneX, 860, sideW, 64, "Sθ", "编码器 Tₒ", "feedback", { opacity: pFeedback, titleSize: "11", subSize: "9" });
+        line(`M${x+mainW} ${centers[9]}H${laneX+sideW/2}V924`, "feedback", { opacity: pFeedback, arrow: false });
+        line(`M${laneX+sideW} 892H${w-4}V${centers[2]}H${x+mainW}`, "feedback", { opacity: pFeedback });
+
+        node(18, 1010, w-36, 68, "ESP32 + Web数字孪生", "监控、记录、调参旁路；不进入硬实时闭环", "monitor", { dash: "5 4", titleSize: "12", subSize: "9.5" });
+        line(`M${w/2} 1010V970H${x+mainW}`, "monitor", { dash: "4 4", opacity: ".72" });
+      }
+
+      function render() {
+        buttons.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode)));
+        note.textContent = details[mode];
+        svg.replaceChildren();
+        defs();
+        const width = Math.max(300, Math.round(svg.parentElement.getBoundingClientRect().width));
+        if (width < 680) drawMobile(width);
+        else drawDesktop(width);
+      }
+
+      buttons.forEach(btn => btn.addEventListener("click", () => {
+        mode = btn.dataset.mode;
+        render();
+        if (window.openai && window.openai.setWidgetState) {
+          window.openai.setWidgetState({ modelContent: { mode }, privateContent: null }).catch(() => {});
+        }
+      }));
+
+      window.addEventListener("openai:set_globals", event => {
+        const next = event.detail && event.detail.globals && event.detail.globals.widgetState;
+        const nextMode = next && next.modelContent && next.modelContent.mode;
+        if (["full", "sampling", "single", "cascade", "feedforward"].includes(nextMode) && nextMode !== mode) {
+          mode = nextMode;
+          render();
+        }
+      });
+
+      const observer = new ResizeObserver(render);
+      observer.observe(svg.parentElement);
+      render();
+    })();
+  </script>
+</div>
