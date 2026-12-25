@@ -1,0 +1,27 @@
+diff --git a/ldlidar_driver/include/logger/log_module.h b/ldlidar_driver/include/logger/log_module.h
+index 46e1882..b57d4ac 100644
+--- a/ldlidar_driver/include/logger/log_module.h
++++ b/ldlidar_driver/include/logger/log_module.h
+@@ -37,7 +37,7 @@
+ #ifndef LINUX
+ #include <windows.h>
+ #else
+-//#include <pthread.h>
++#include <pthread.h>
+ #include <stdarg.h>
+ #define printf_s(fileptr,str)  (fprintf(fileptr,"%s",str))
+ #define __in
+diff --git a/ldlidar_driver/src/filter/tofbf.cpp b/ldlidar_driver/src/filter/tofbf.cpp
+index e4356f0..592dda5 100644
+--- a/ldlidar_driver/src/filter/tofbf.cpp
++++ b/ldlidar_driver/src/filter/tofbf.cpp
+@@ -123,7 +123,8 @@ std::vector<PointData> Tofbf::NearFilter(
+   // Connection 0 degree and 359 degree
+   auto first_item = group.front().front();
+   auto last_item = group.back().back();
+-  if (fabs(first_item.angle + 360.f - last_item.angle) < angle_delta_up_limit &&
++  if (group.size() > 1 &&
++      fabs(first_item.angle + 360.f - last_item.angle) < angle_delta_up_limit &&
+       fabs(first_item.distance - last_item.distance) < last.distance * 0.03) {
+     group.front().insert(group.front().begin(), group.back().begin(), group.back().end());
+     group.erase(group.end() - 1);
