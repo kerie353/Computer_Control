@@ -1,3 +1,4 @@
+#if !defined(ARDUINO_ARCH_STM32)
 #include "motor_io.h"
 
 #include <Arduino.h>
@@ -63,7 +64,7 @@ void beginMotor(bool enableEncoder) {
   }
 }
 
-int16_t setMotorDuty(float dutyPercent) {
+int16_t PWM_set(float dutyPercent) {
   if (!isfinite(dutyPercent)) {
     dutyPercent = 0.0f;
   }
@@ -102,6 +103,8 @@ int32_t readMotorEncoderCount() {
   return count;
 }
 
-float readMotorAngleDeg() {
+float Angle_read() {
   return readMotorEncoderCount() * (360.0f / kMotorCountsPerOutputTurn);
 }
+
+#endif

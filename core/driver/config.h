@@ -1,6 +1,19 @@
 #pragma once
 
 #include <stdint.h>
+#if defined(ARDUINO_ARCH_STM32)
+#include <Arduino.h>
+
+struct MotorPins {
+  uint32_t pwm, direction1, direction2, encoderA, encoderB;
+};
+
+struct PinConfig {
+  MotorPins motorA{PA6, PB12, PB13, PB6, PB7};  // TIM3_CH1、TIM4 编码器
+  MotorPins motorB{PA7_ALT1, PB14, PB15, PA0, PA1};  // PA7 选 TIM3_CH2；TIM2 编码器
+  uint32_t standby{PB5};
+};
+#else
 
 // 配置时直接修改对应字段右侧的数值。
 struct PinConfig {
@@ -11,6 +24,8 @@ struct PinConfig {
   uint8_t direction1{7};  // TB6612 AIN1
   uint8_t direction2{8};  // TB6612 AIN2
 };
+
+#endif
 
 struct MotorConfig {
   uint16_t encoderPulsesPerMotorTurn{11};  // 电机轴每圈的单路脉冲数
@@ -25,7 +40,14 @@ struct TelemetryConfig {
 
 struct ProjectConfig {
   PinConfig pins;
+#if defined(ARDUINO_ARCH_STM32)
+  MotorConfig motorA{11, 78.0f, 35.0f};  // 当前实机的 PPR、减速比和上电占空比
+  bool enableMotorB{false};              // 接入第二台电机后改为 true
+  MotorConfig motorB{};  // 按 B 的实物修改 PPR 和减速比
+  uint32_t pwmFrequencyHz{20000};
+#else
   MotorConfig motor;
+#endif
   TelemetryConfig telemetry;
 };
 
